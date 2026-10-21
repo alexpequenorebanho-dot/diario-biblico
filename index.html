@@ -1171,6 +1171,13 @@ function normalizarRef(ref) {
 }
 
 function completarRefSalmo(refAPI, refLeitura) {
+  // Corrige referências do tipo "Sl Is 12", "Sl Ap 15" etc.
+  // onde a API coloca "Sl " na frente de um livro que não é Salmo
+  const LIVROS_NAO_SALMO = /^Sl\s+(Is|Jr|Ez|Os|Jl|Am|Ob|Jn|Mq|Na|Hab|Sf|Ag|Zc|Ml|Gn|Ex|Lv|Nm|Dt|Js|Jz|Rt|1Sm|2Sm|1Rs|2Rs|1Cr|2Cr|Ed|Ne|Tb|Jt|1Mc|2Mc|Jó|Pr|Ecl|Ct|Sb|Eclo|Is|Jr|Lm|Br|Ez|Dn|Os|Am|Ab|Jn|Mq|Na|Hab|Sf|Ag|Zc|Ml|Mt|Mc|Lc|Jo|At|Rm|1Cor|2Cor|Gl|Ef|Fl|Cl|1Ts|2Ts|1Tm|2Tm|Tt|Fm|Hb|Tg|1Pd|2Pd|1Jo|2Jo|3Jo|Jd|Ap)\s/;
+  if (refAPI && LIVROS_NAO_SALMO.test(refAPI)) {
+    refAPI = refAPI.replace(/^Sl\s+/, '');
+  }
+
   if (refAPI && refAPI.includes(',')) return refAPI;
   const r = refLeitura || '';
   const rNorm = normalizarRef(r);
