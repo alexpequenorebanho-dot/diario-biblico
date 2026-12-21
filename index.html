@@ -309,7 +309,7 @@ function chaveHoje() {
 }
 function chaveLiturgiaHoje() {
   const d = new Date();
-  return `liturgia3_${d.getFullYear()}_${d.getMonth()+1}_${d.getDate()}`;
+  return `liturgia4_${d.getFullYear()}_${d.getMonth()+1}_${d.getDate()}`;
 }
 
 // Limpa caches de liturgia de dias anteriores automaticamente
@@ -318,7 +318,7 @@ function limparCacheAntigo() {
   const keysParaRemover = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('liturgia_') || key.startsWith('liturgia2_') || key.startsWith('liturgia3_')) && key !== chaveHojeStr) {
+    if (key && (key.startsWith('liturgia_') || key.startsWith('liturgia2_') || key.startsWith('liturgia3_') || key.startsWith('liturgia4_')) && key !== chaveHojeStr) {
       keysParaRemover.push(key);
     }
   }
@@ -373,7 +373,6 @@ function carregarEstado() {
 function validarLiturgia(json) {
   if (!json) return false;
   if (!json.primeiraLeitura || !json.primeiraLeitura.texto) return false;
-  if (!json.salmo || !json.salmo.texto) return false;
   if (!json.evangelho || !json.evangelho.texto) return false;
   // Verifica se a data bate com hoje (quando disponível)
   if (json.data) {
@@ -412,32 +411,26 @@ async function buscarLiturgia() {
   const diaP = String(dia).padStart(2,'0');
   const mesP = String(mes).padStart(2,'0');
 
-  // ── FONTE 1: API Railway (principal) ────────────────────────────────────────
-  try {
-    const r = await fetch('https://liturgia.up.railway.app/', {
-      signal: AbortSignal.timeout(10000)
-    });
-    if (r.ok) {
+  // ── FONTE 1: API Railway V3 (principal) ─────────────────────────────────────
+  const base = 'https://liturgia.up.railway.app/v3/';
+  const urlsV3 = [
+    `${base}${diaP}-${mesP}-${ano}`,
+    `${base}${diaP}-${mesP}-${ano}`,            // segunda tentativa (falha momentânea)
+    `${base}?dia=${diaP}&mes=${mesP}&ano=${ano}`,
+    base
+  ];
+  for (const url of urlsV3) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      if (!r.ok) continue;
       const json = await r.json();
-      if (validarLiturgia(json)) {
-        localStorage.setItem(chaveLiturgiaHoje(), JSON.stringify(json));
-        return json;
+      const normalizado = normalizarV3(json);
+      if (normalizado && validarLiturgia(normalizado)) {
+        localStorage.setItem(chaveLiturgiaHoje(), JSON.stringify(normalizado));
+        return normalizado;
       }
-    }
-  } catch(e) {}
-
-  // ── FONTE 2: API Railway com data explícita ──────────────────────────────────
-  try {
-    const url = `https://liturgia.up.railway.app/${dia}-${mes}-${ano}`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (r.ok) {
-      const json = await r.json();
-      if (validarLiturgia(json)) {
-        localStorage.setItem(chaveLiturgiaHoje(), JSON.stringify(json));
-        return json;
-      }
-    }
-  } catch(e) {}
+    } catch(e) {}
+  }
 
   // ── FONTE 3: API Render ──────────────────────────────────────────────────────
   try {
@@ -454,6 +447,52 @@ async function buscarLiturgia() {
   } catch(e) {}
 
   return null;
+}
+
+// ─── NORMALIZADOR DA API V3 (várias celebrações por dia) ──────────────────────
+function normalizarCelebracaoV3(c, data) {
+  const out = {
+    liturgia: c.liturgia || 'Liturgia do Dia',
+    cor: c.cor || '',
+    data: data || '',
+    oracaoColeta: (c.oracoes && c.oracoes.coleta) || '',
+    primeiraLeitura: null, salmo: null, segundaLeitura: null, evangelho: null
+  };
+  const mk = (o) => ({ referencia: o.referencia || '', titulo: o.titulo || '', texto: o.texto || '' });
+  (Array.isArray(c.leituras) ? c.leituras : []).forEach(l => {
+    const o = (l && Array.isArray(l.opcoes) && l.opcoes.length) ? l.opcoes[0] : null;
+    if (!o || !o.texto) return;
+    const tipo = (l.tipo || '').toLowerCase();
+    const rot  = (l.rotulo || '').toLowerCase();
+    if (tipo === 'salmo') {
+      if (!out.salmo) out.salmo = { ...mk(o), refrao: String(o.refrao || '').replace(/^\s*R\.\s*/i, ''), resposta: '' };
+    } else if (tipo === 'evangelho') {
+      if (!out.evangelho) out.evangelho = mk(o);
+    } else if (tipo === 'leitura') {
+      if (!out.primeiraLeitura) out.primeiraLeitura = mk(o);
+      else if (!out.segundaLeitura && /segunda|ep[ií]stola/.test(rot)) out.segundaLeitura = mk(o);
+    }
+  });
+  return out;
+}
+
+function normalizarV3(json) {
+  if (!json || !Array.isArray(json.celebracoes) || !json.celebracoes.length) return null;
+  const itens = json.celebracoes
+    .map(c => ({ n: normalizarCelebracaoV3(c, json.data), principal: c.principal === true }))
+    .filter(x => x.n.evangelho || x.n.primeiraLeitura);
+  if (!itens.length) return null;
+  let idx = itens.findIndex(x => x.principal);
+  if (idx < 0) idx = 0;
+  const cels = itens.map(x => x.n);
+  return { ...cels[idx], data: json.data, _celebracoes: cels, _idx: idx };
+}
+
+function trocarCelebracao(i) {
+  if (!liturgia || !liturgia._celebracoes || !liturgia._celebracoes[i]) return;
+  const cels = liturgia._celebracoes;
+  liturgia = { ...cels[i], _celebracoes: cels, _idx: i };
+  renderLiturgia();
 }
 
 // Normaliza diferentes formatos de API para o formato padrão do app
@@ -543,11 +582,20 @@ function renderLiturgia() {
   const lit = liturgia;
   const temSegunda = lit.segundaLeitura && lit.segundaLeitura !== 'Não há segunda leitura hoje!';
 
+  const seletor = (lit._celebracoes && lit._celebracoes.length > 1)
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px">` +
+      lit._celebracoes.map((c, i) => {
+        const ativo = i === lit._idx;
+        return `<button onclick="trocarCelebracao(${i})" style="padding:7px 12px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--vm);background:${ativo ? 'var(--vm)' : '#fff'};color:${ativo ? '#fff' : 'var(--ve)'}">${c.liturgia}</button>`;
+      }).join('') + `</div>`
+    : '';
+
   el.innerHTML = `
     <div class="oracao-abertura">
       <span class="label">Oração de abertura</span>
       <p>Vem, Espírito Santo, enche os corações dos teus fiéis e acende neles o fogo do teu amor.</p>
     </div>
+    ${seletor}
     <div class="liturgia-card">
       <div class="liturgia-header">
         <div>
@@ -569,12 +617,12 @@ function renderLiturgia() {
           <div class="leitura-texto" style="margin-top:10px;font-size:13px">— Palavra do Senhor.<br>— Graças a Deus.</div>
         </div>
 
-        <div class="leitura-section">
+        ${(lit.salmo && lit.salmo.texto) ? `<div class="leitura-section">
           <div class="leitura-label">Salmo Responsorial</div>
           <div class="leitura-ref" id="salmo-ref-display">${completarRefSalmo(lit.salmo.referencia, lit.primeiraLeitura.referencia)}</div>
           <div class="salmo-resp">R. ${lit.salmo.refrao || lit.salmo.resposta || ''}</div>
           <div class="leitura-texto">${(lit.salmo.texto || '').replace(/\n/g,'<br>')}</div>
-        </div>
+        </div>` : ''}
 
         ${temSegunda ? `<div class="leitura-section">
           <div class="leitura-label">Segunda Leitura</div>
