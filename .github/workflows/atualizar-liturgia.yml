@@ -1,0 +1,30 @@
+name: Atualizar liturgia de reserva
+
+on:
+  schedule:
+    - cron: '0 6 * * *'   # todo dia, 03h no horario de Brasilia
+  workflow_dispatch:       # permite rodar manualmente
+
+permissions:
+  contents: write
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar liturgia dos proximos dias
+        run: python3 .github/scripts/baixar_liturgia.py
+
+      - name: Guardar no repositorio
+        run: |
+          git config user.name "liturgia-bot"
+          git config user.email "liturgia-bot@users.noreply.github.com"
+          git add liturgia
+          if git diff --cached --quiet; then
+            echo "Nada novo para guardar."
+          else
+            git commit -m "Atualizar liturgia de reserva"
+            git push
+          fi

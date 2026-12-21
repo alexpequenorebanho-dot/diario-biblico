@@ -61,6 +61,7 @@ body { background: var(--br); font-family: 'Lato', sans-serif; color: var(--tx);
 .leitura-label::after { content: ''; flex: 1; height: 1px; background: #e8eed8; }
 .leitura-ref { font-size: 12px; color: var(--vm); font-weight: 700; margin-bottom: 7px; }
 .leitura-intro { font-size: 12px; color: var(--tm); margin-bottom: 8px; font-style: italic; }
+.leitura-texto sup.v { font-size: 0.62em; font-weight: 700; color: var(--vm); line-height: 0; margin-right: 2px; font-family: 'Lato', sans-serif; }
 .leitura-texto { font-size: 14px; line-height: 1.9; color: var(--tx); font-family: 'Lato', sans-serif; font-style: normal; word-wrap: break-word; overflow-wrap: break-word; white-space: normal; }
 .salmo-resp { background: var(--vp); border-left: 3px solid var(--vl); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 6px 0 10px; font-size: 13px; font-style: italic; color: var(--ve); font-family: 'Playfair Display', serif; font-weight: 600; }
 
@@ -432,6 +433,19 @@ async function buscarLiturgia() {
     } catch(e) {}
   }
 
+  // ── FONTE 2: cópia de reserva guardada no próprio site (atualizada todo dia) ──
+  try {
+    const r = await fetch(`liturgia/${ano}-${mesP}-${diaP}.json`, { cache: 'no-cache', signal: AbortSignal.timeout(10000) });
+    if (r.ok) {
+      const json = await r.json();
+      const normalizado = normalizarV3(json);
+      if (normalizado && validarLiturgia(normalizado)) {
+        localStorage.setItem(chaveLiturgiaHoje(), JSON.stringify(normalizado));
+        return normalizado;
+      }
+    }
+  } catch(e) {}
+
   // ── FONTE 3: API Render ──────────────────────────────────────────────────────
   try {
     const url = `https://liturgia-diaria.onrender.com/${ano}-${mesP}-${diaP}`;
@@ -554,6 +568,15 @@ function mudarAba(aba) {
   if (aba==='historico') renderHistorico();
 }
 
+// Formata o texto bíblico: quebras de linha e números de versículo pequenos e elevados
+function formatarTextoBiblico(t) {
+  let x = String(t || '');
+  // número do versículo colado ao início da palavra (ex.: "9O meu", "10bEu", "3apara")
+  x = x.replace(/(^|[\s“"‘'(—–\-])(\d{1,3})([a-d](?=[A-ZÀ-Ú“"‘']))?(?=[A-Za-zÀ-ÿ“"‘'])/g,
+    (m, pre, num, letra) => `${pre}<sup class="v">${num}${letra || ''}</sup>`);
+  return x.replace(/\n/g, '<br>');
+}
+
 // ─── RENDER LITURGIA ──────────────────────────────────────────────────────────
 function renderLiturgia() {
   const el = document.getElementById('aba-liturgia');
@@ -613,7 +636,7 @@ function renderLiturgia() {
           <div class="leitura-label">Primeira Leitura</div>
           <div class="leitura-ref">${lit.primeiraLeitura.referencia}</div>
           <div class="leitura-intro">${lit.primeiraLeitura.titulo}</div>
-          <div class="leitura-texto">${lit.primeiraLeitura.texto.replace(/\n/g,'<br>')}</div>
+          <div class="leitura-texto">${formatarTextoBiblico(lit.primeiraLeitura.texto)}</div>
           <div class="leitura-texto" style="margin-top:10px;font-size:13px">— Palavra do Senhor.<br>— Graças a Deus.</div>
         </div>
 
@@ -627,14 +650,14 @@ function renderLiturgia() {
         ${temSegunda ? `<div class="leitura-section">
           <div class="leitura-label">Segunda Leitura</div>
           <div class="leitura-ref">${lit.segundaLeitura.referencia || ''}</div>
-          <div class="leitura-texto">${(lit.segundaLeitura.texto||'').replace(/\n/g,'<br>')}</div>
+          <div class="leitura-texto">${formatarTextoBiblico(lit.segundaLeitura.texto)}</div>
         </div>` : ''}
 
         <div class="leitura-section">
           <div class="leitura-label">Evangelho</div>
           <div class="leitura-ref">${lit.evangelho.referencia}</div>
           <div class="leitura-intro">${lit.evangelho.titulo}</div>
-          <div class="leitura-texto">${lit.evangelho.texto.replace(/\n/g,'<br>')}</div>
+          <div class="leitura-texto">${formatarTextoBiblico(lit.evangelho.texto)}</div>
           <div class="leitura-texto" style="margin-top:10px;font-size:13px">— Palavra da Salvação.</div>
         </div>
 
