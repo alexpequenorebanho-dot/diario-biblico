@@ -1241,6 +1241,21 @@ function normalizarRef(ref) {
     .trim();
 }
 
+// Identifica "livro + capítulo" de uma referência (ex.: "Sl 123(124),2-3" -> "sl 123")
+function livroCapitulo(ref) {
+  const m = /^\s*((?:\d\s?)?[A-Za-zÀ-ú]+)\s+(\d+)/.exec(ref || '');
+  return m ? (m[1] + ' ' + m[2]).toLowerCase().replace(/\s+/g, ' ') : null;
+}
+// As tabelas internas só podem COMPLETAR os versículos do salmo que a fonte oficial
+// já indicou. Se o salmo (livro e capítulo) for outro, a tabela é ignorada.
+function tabelaConfere(refAPI, candidata) {
+  if (!candidata) return false;
+  if (!refAPI) return true;               // sem dado da fonte, a tabela é o que existe
+  const a = livroCapitulo(refAPI);
+  const c = livroCapitulo(candidata);
+  return !!a && !!c && a === c;
+}
+
 function completarRefSalmo(refAPI, refLeitura) {
   // Corrige referências do tipo "Sl Is 12", "Sl Ap 15" etc.
   // onde a API coloca "Sl " na frente de um livro que não é Salmo
@@ -1253,10 +1268,10 @@ function completarRefSalmo(refAPI, refLeitura) {
   const r = refLeitura || '';
   const rNorm = normalizarRef(r);
   
-  if (SALMOS_REF[r]) return SALMOS_REF[r];
-  if (SALMOS_REF[rNorm]) return SALMOS_REF[rNorm];
+  if (tabelaConfere(refAPI, SALMOS_REF[r])) return SALMOS_REF[r];
+  if (tabelaConfere(refAPI, SALMOS_REF[rNorm])) return SALMOS_REF[rNorm];
   for (const k of Object.keys(SALMOS_REF)) {
-    if (normalizarRef(k) === rNorm) return SALMOS_REF[k];
+    if (normalizarRef(k) === rNorm && tabelaConfere(refAPI, SALMOS_REF[k])) return SALMOS_REF[k];
   }
   
   return refAPI || '';
@@ -1266,7 +1281,7 @@ function completarRefSalmo(refAPI, refLeitura) {
 async function buscarRefSalmoIA(refSalmoIncompleta, refLeitura, data) {
   const chave = `salmoref3_${refSalmoIncompleta}_${refLeitura}`;
   const cached = localStorage.getItem(chave);
-  if (cached) return cached;
+  if (cached && tabelaConfere(refSalmoIncompleta, cached)) return cached;
 
   // Banco por referência da primeira leitura (cobre o ano litúrgico inteiro)
   const banco = {
@@ -1380,14 +1395,14 @@ async function buscarRefSalmoIA(refSalmoIncompleta, refLeitura, data) {
   // Normaliza a referência para buscar no banco
   const norm = (r) => (r||'').replace(/\s+/g,' ').replace(/,\s+/g,',').replace(/;\s+/g,';').trim();
   const refNorm = norm(refLeitura);
-  if (banco[refNorm]) {
+  if (banco[refNorm] && tabelaConfere(refSalmoIncompleta, banco[refNorm])) {
     localStorage.setItem(chave, banco[refNorm]);
     return banco[refNorm];
   }
 
   // Tenta variantes com espaços diferentes
   for (const k of Object.keys(banco)) {
-    if (norm(k) === refNorm) {
+    if (norm(k) === refNorm && tabelaConfere(refSalmoIncompleta, banco[k])) {
       localStorage.setItem(chave, banco[k]);
       return banco[k];
     }
